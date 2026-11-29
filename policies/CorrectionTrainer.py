@@ -5,7 +5,7 @@ import torch.nn.functional as F
 from torch.optim import Optimizer
 
 from policies.CorrectionBlock import CorrectionBlock
-from utils.RolloutBuffer import RolloutBuffer
+from buffers.RolloutBuffer import RolloutBuffer
 
 
 class CorrectionTrainer:

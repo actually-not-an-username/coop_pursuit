@@ -20,6 +20,8 @@ class CommunicationBlock(nn.Module):
                  num_layers: int = 2,):
         super().__init__()
 
+        self.action_dim = action_dim
+
         # Encode inputs
         self.input_proj = nn.Linear(
             stochastic_dim + action_dim,
@@ -43,7 +45,8 @@ class CommunicationBlock(nn.Module):
         )
 
     def forward(self, z, action):
-        x = torch.cat([z, action], dim=-1)
+        action_one_hot = F.one_hot(action, num_classes=self.action_dim).float()
+        x = torch.cat([z, action_one_hot], dim=-1)
         x = self.input_proj(x)
 
         # Attention across agents

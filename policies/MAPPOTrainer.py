@@ -2,7 +2,7 @@ import random
 
 import torch
 
-from utils.RolloutBuffer import RolloutBuffer
+from buffers.RolloutBuffer import RolloutBuffer
 
 
 class MAPPOTrainer:

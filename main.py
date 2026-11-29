@@ -6,7 +6,6 @@ from collections import deque
 from pathlib import Path
 
 import numpy as np
-from numpy.random import random
 import torch
 
 from policies.Actor import Actor
@@ -16,7 +15,7 @@ from policies.CorrectionBlock import CorrectionBlock
 from policies.CorrectionTrainer import CorrectionTrainer
 from utils import Utils
 from utils.EnvUtils import get_env, set_seed
-from utils.RolloutBuffer import RolloutBuffer
+from buffers.RolloutBuffer import RolloutBuffer
 
 import os
 from dotenv import load_dotenv
@@ -104,7 +103,7 @@ def run_episode(env,
         predator_obs = torch.from_numpy(predator_obs).float().to(device)
         actor_obs = predator_obs
         with torch.no_grad():
-            if step >= starting_sensor_loss_step and step < (starting_sensor_loss_step + TEST_OBSERVATION_FAILURE_STEPS):
+            if starting_sensor_loss_step <= step < (starting_sensor_loss_step + TEST_OBSERVATION_FAILURE_STEPS):
                 environment_obs = predator_obs.clone()
                 environment_obs[not_chosen] = 0.0
 
