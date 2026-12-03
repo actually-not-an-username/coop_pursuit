@@ -1,5 +1,6 @@
 import torch
 from torch import nn
+from pathlib import Path
 
 def get_torch_device() -> torch.device:
     """Select the best available PyTorch device."""
@@ -49,3 +50,10 @@ def update_linear_schedule(optimizer, epoch, total_num_epochs, initial_lr):
     lr = initial_lr - (initial_lr * (epoch / float(total_num_epochs)))
     for param_group in optimizer.param_groups:
         param_group['lr'] = lr
+
+def save_checkpoint(checkpoint_path: Path, checkpoint: dict) -> None:
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(checkpoint, checkpoint_path)
+
+def load_checkpoint(checkpoint_path: Path, device: torch.device) -> dict:
+    return torch.load(checkpoint_path, map_location=device)

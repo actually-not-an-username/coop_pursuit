@@ -23,7 +23,11 @@ class RolloutBuffer:
         super().__init__()
         self.rollout_length = rollout_length
         self.num_agents = num_agents
+        self.obs_dim = obs_dim
+        self.state_dim = state_dim
+        self.hidden_dim = hidden_dim
         self.device = device
+        self.recurrent_layers = recurrent_layers
 
         # Init the data storing tensors
         self.observations = torch.zeros(
@@ -36,6 +40,16 @@ class RolloutBuffer:
             rollout_length + 1, # T+1, last one is actually used
             num_agents,
             obs_dim,
+            device=device,
+        )
+
+        # since we're implementing observation loss then we need to know who loss sensors
+        # 1 assumes OK.
+        # 0 is sensor loss
+        self.obs_masks = torch.ones(
+            rollout_length + 1,
+            num_agents,
+            1,
             device=device,
         )
 
@@ -108,6 +122,13 @@ class RolloutBuffer:
             device=device,
         )
 
+        # does the episode continues?
+        self.continuations = torch.ones(
+            rollout_length,
+            1,
+            device=device,
+        )
+
         self.step = 0
 
     def insert(self,
@@ -125,7 +146,10 @@ class RolloutBuffer:
                next_actor_hidden,
                next_critic_hidden,
                next_actor_mask,
-               next_critic_mask):
+               next_critic_mask,
+               obs_mask,
+               next_obs_mask,
+               continuation):
         """
         Save one step of the environment in the RolloutBuffer
         """
@@ -156,6 +180,11 @@ class RolloutBuffer:
         self.critic_hidden_states[t + 1].copy_(next_critic_hidden)
         self.critic_rnn_masks[t + 1].copy_(next_critic_mask)
 
+        self.obs_masks[t].copy_(obs_mask)
+        # self.obs_masks[t + 1].copy_(next_obs_mask)
+        #
+        # self.continuations[t].copy_(continuation)
+
         self.step += 1
 
 
@@ -177,7 +206,8 @@ class RolloutBuffer:
 
             # gae is composed of A_t and V => R_t = A_t + V(s_t)
             self.advantages[t] = gae
-            self.returns[:self.step] = (self.advantages[:self.step] + self.values[:self.step])
+
+        self.returns[:self.step] = (self.advantages[:self.step] + self.values[:self.step])
 
 
     def recurrent_generator(
@@ -217,6 +247,7 @@ class RolloutBuffer:
             # During training we only provide the GRU the state at the beginning of the sequence.
             actor_initial_hidden = self.actor_hidden_states[start]
 
+            # PPO Advantages
             chunk_advantages = advantages[start:end]
 
             # Critic data
@@ -239,3 +270,14 @@ class RolloutBuffer:
                 "critic_masks": critic_masks,
                 "critic_initial_hidden": critic_initial_hidden,
             }
+
+    def base_seed(self):
+        return {
+            "rollout_length": self.rollout_length,
+            "num_agents": self.num_agents,
+            "obs_dim": self.obs_dim,
+            "state_dim": self.state_dim,
+            "hidden_dim": self.hidden_dim,
+            "device": self.device,
+            "recurrent_layers": self.recurrent_layers,
+        }
