@@ -35,15 +35,22 @@ def create_mlp_layers(input_dim, hidden_dimension, num_intermediate_layers=1):
         *(add_intermediate_layer() for _ in range(num_intermediate_layers)),
     )
 
-def init_hidden_state(batch_size, hidden_dimension, recurrent_layers = 1):
+def init_hidden_state(batch_size, hidden_dimension, recurrent_layers=1, device=None):
     # format as [B (batch size), L (layers), H (hidden dimensions)] due to RNN Layer requirements
-    return torch.zeros(batch_size, recurrent_layers, hidden_dimension, device=get_torch_device())
+    if device is None:
+        device = get_torch_device()
+    return torch.zeros(
+        batch_size, recurrent_layers, hidden_dimension, device=device
+    )
 
-def init_rnn_mask(batch_size, mask_dimension, num_agents : int = 0):
+def init_rnn_mask(batch_size, mask_dimension, num_agents: int = 0, device=None):
+    if device is None:
+        device = get_torch_device()
+
     if num_agents > 0:
-        return torch.zeros(batch_size, num_agents, mask_dimension, device=get_torch_device())
+        return torch.zeros(batch_size, num_agents, mask_dimension, device=device)
 
-    return torch.zeros(batch_size, mask_dimension, device=get_torch_device())
+    return torch.zeros(batch_size, mask_dimension, device=device)
 
 def update_linear_schedule(optimizer, epoch, total_num_epochs, initial_lr):
     """Decreases the learning rate linearly"""

@@ -84,6 +84,7 @@ class WorldModelTrainer:
         h, z = self.world_model.initial_state(
             batch_size=1,
             num_agents=num_agents,
+            device=device,
         )
 
         previous_action = torch.zeros(
@@ -209,7 +210,9 @@ class WorldModelTrainer:
         predictions = []
 
         for buffer in buffers:
-            h, z = self.world_model.initial_state(1, buffer.num_agents)
+            h, z = self.world_model.initial_state(
+                1, buffer.num_agents, device=buffer.device
+            )
             previous_action = torch.zeros(
                 1, buffer.num_agents, dtype=torch.long, device=buffer.device
             )

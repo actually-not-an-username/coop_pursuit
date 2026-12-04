@@ -45,11 +45,13 @@ class RewardUtils:
             -horizon,
             horizon + 1,
             device=rewards.device,
-            dtype=rewards.dtype
+            dtype=torch.long,
         )
 
         # Equation 12 of RMIO paper this is called f_i -> build a normalized Gaussian kernel
-        kernel = torch.exp(-(offsets ** 2) / (2.0 * sigma ** 2))
+        kernel = torch.exp(
+            -(offsets ** 2) / (2.0 * sigma ** 2)
+        )
         kernel = kernel / kernel.sum()
 
         # Apply the kernel, clipping indices at episode boundaries
