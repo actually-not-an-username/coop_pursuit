@@ -1,5 +1,6 @@
 import torch
 from torch import nn
+from pathlib import Path
 
 def get_torch_device() -> torch.device:
     """Select the best available PyTorch device."""
@@ -38,7 +39,10 @@ def init_hidden_state(batch_size, hidden_dimension, recurrent_layers = 1):
     # format as [B (batch size), L (layers), H (hidden dimensions)] due to RNN Layer requirements
     return torch.zeros(batch_size, recurrent_layers, hidden_dimension, device=get_torch_device())
 
-def init_rnn_mask(batch_size, mask_dimension):
+def init_rnn_mask(batch_size, mask_dimension, num_agents : int = 0):
+    if num_agents > 0:
+        return torch.zeros(batch_size, num_agents, mask_dimension, device=get_torch_device())
+
     return torch.zeros(batch_size, mask_dimension, device=get_torch_device())
 
 def update_linear_schedule(optimizer, epoch, total_num_epochs, initial_lr):
@@ -46,3 +50,10 @@ def update_linear_schedule(optimizer, epoch, total_num_epochs, initial_lr):
     lr = initial_lr - (initial_lr * (epoch / float(total_num_epochs)))
     for param_group in optimizer.param_groups:
         param_group['lr'] = lr
+
+def save_checkpoint(checkpoint_path: Path, checkpoint: dict) -> None:
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(checkpoint, checkpoint_path)
+
+def load_checkpoint(checkpoint_path: Path, device: torch.device) -> dict:
+    return torch.load(checkpoint_path, map_location=device)

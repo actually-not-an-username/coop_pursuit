@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 load_dotenv("config.env")
 
 MAX_STEPS=int(os.getenv("MAX_STEPS", np.nan))
+RENDER = os.getenv("RENDER", "False").strip().lower() == "true"
 
 def set_seed(seed: int, device: torch.device) -> None:
     """Seed the main random number generators."""
@@ -21,8 +22,10 @@ def set_seed(seed: int, device: torch.device) -> None:
     elif device.type == "mps":
         torch.mps.manual_seed(seed)
 
-def get_env(render_mode: str | None = None):
+def get_env():
     """Create the cooperative pursuit environment."""
+    render_mode = "human" if RENDER else None
+
     return simple_tag_v3.parallel_env(
         render_mode=render_mode,
         max_cycles=MAX_STEPS,
