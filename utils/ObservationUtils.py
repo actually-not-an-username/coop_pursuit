@@ -17,6 +17,10 @@ class ObservationUtils:
 
         if n_predators == 0:
             raise ValueError("No predators found")
+        if np.isnan(MAX_STEPS) or MAX_STEPS < 0:
+            raise ValueError("Invalid Maximum steps")
+        if np.isnan(TEST_OBSERVATION_FAILURE_STEPS):
+            raise ValueError("Invalid test observation failure steps")
 
         self.failure_duration = min(TEST_OBSERVATION_FAILURE_STEPS, MAX_STEPS)
 

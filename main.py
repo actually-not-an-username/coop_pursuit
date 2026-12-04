@@ -180,7 +180,7 @@ def _initialize_training(env, device: torch.device) -> dict:
     ).to(device)
     corrector_optimizer = torch.optim.Adam(corrector.parameters(), lr=5e-4, eps=1e-5)
     world_model_optimizer = torch.optim.Adam(world_model.parameters(), lr=5e-4, eps=1e-5)
-    trainer = MAPPOTrainer(actor, actor_optimizer, critic, critic_optimizer, ppo_epochs=10)
+    trainer = MAPPOTrainer(actor, actor_optimizer, critic, critic_optimizer, ppo_epochs=5)
     correction_trainer = CorrectionTrainer(
         corrector, corrector_optimizer, correction_epochs=1
     )

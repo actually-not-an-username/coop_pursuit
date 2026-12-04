@@ -1,6 +1,6 @@
 import torch
 import torch.nn.functional as F
-from numpy import random
+import numpy as np
 from torch.distributions import kl_divergence
 from torch.optim import Optimizer
 
@@ -223,7 +223,7 @@ class WorldModelTrainer:
         for epoch in range(self.learning_epochs):
 
             shuffled_buffers = list(buffers)
-            random.shuffle(shuffled_buffers)
+            np.random.shuffle(shuffled_buffers)
 
             epoch_metrics = []
 
