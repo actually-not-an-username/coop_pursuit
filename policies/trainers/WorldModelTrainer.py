@@ -6,6 +6,7 @@ from torch.optim import Optimizer
 
 from buffers import RolloutBuffer
 from policies.WorldModel import WorldModel
+from utils.RewardUtils import RewardUtils
 
 
 class WorldModelTrainer:
@@ -20,6 +21,7 @@ class WorldModelTrainer:
             state_coef=1.0,
             kl_coef=1.0,
             max_grad_norm=100.0,
+            reward_smooth_enabled=False,
     ):
         self.world_model = world_model
         self.optimizer = optimizer
@@ -30,6 +32,7 @@ class WorldModelTrainer:
         self.kl_coef = kl_coef
         self.max_grad_norm = max_grad_norm
         self.learning_epochs = learning_epochs
+        self.reward_smooth_enabled = reward_smooth_enabled
 
     @staticmethod
     def gaussian_nll(distribution, target):
@@ -63,8 +66,13 @@ class WorldModelTrainer:
         # Actions: [t, N]
         actions = buffer.actions[:t]
 
-        # Team rewards: [t]
+        # Team rewards: [t]. Raw rewards stay untouched for PPO/GAE and
+        # logging; the reward model is trained on the smoothed target.
         rewards = buffer.rewards[:t]
+        if self.reward_smooth_enabled:
+            reward_targets = RewardUtils.gaussian_smooth(rewards)
+        else:
+            reward_targets = rewards
 
         # Critic states [t+1]
         states = buffer.states[:t]
@@ -87,6 +95,7 @@ class WorldModelTrainer:
 
         observation_losses = []
         reward_losses = []
+        raw_reward_losses = []
         state_losses = []
         discount_losses = []
         kl_losses = []
@@ -122,10 +131,15 @@ class WorldModelTrainer:
             # Observation reconstruction.
             obs_loss = self.gaussian_nll(obs_dist, current_observation, )
 
-            # Team reward prediction.
-            reward_target = rewards[time_step].reshape(1, 1)
+            # Team reward prediction (smoothed target for the reward head).
+            reward_target = reward_targets[time_step].reshape(1, 1)
+            raw_reward_target = rewards[time_step].reshape(1, 1)
 
             reward_loss = self.gaussian_nll(reward_dist, reward_target, )
+            if self.reward_smooth_enabled:
+                raw_reward_loss = self.gaussian_nll(reward_dist, raw_reward_target)
+            else:
+                raw_reward_loss = reward_loss
 
             # Critic input state prediction
             state = states[time_step].reshape(1, -1)
@@ -143,6 +157,7 @@ class WorldModelTrainer:
             # 5. Save current step loss for each target
             observation_losses.append(obs_loss)
             reward_losses.append(reward_loss)
+            raw_reward_losses.append(raw_reward_loss)
             state_losses.append(state_loss)
             discount_losses.append(discount_loss)
 
@@ -152,6 +167,7 @@ class WorldModelTrainer:
         # Average over the episode.
         observation_loss = torch.stack(observation_losses).mean()
         reward_loss = torch.stack(reward_losses).mean()
+        raw_reward_loss = torch.stack(raw_reward_losses).mean()
         state_loss = torch.stack(state_losses).mean()
         discount_loss = torch.stack(discount_losses).mean()
         kl_loss = torch.stack(kl_losses).mean()
@@ -180,6 +196,7 @@ class WorldModelTrainer:
             "world_model_loss": total_loss.detach().item(),
             "observation_loss": observation_loss.detach().item(),
             "reward_loss": reward_loss.detach().item(),
+            "raw_reward_loss": raw_reward_loss.detach().item(),
             "state_loss": state_loss.detach().item(),
             "discount_loss": discount_loss.detach().item(),
             "kl_loss": kl_loss.detach().item(),
@@ -248,6 +265,7 @@ class WorldModelTrainer:
                 f"Total: {final_metrics['world_model_loss']:.4f} | "
                 f"Obs: {final_metrics['observation_loss']:.4f} | "
                 f"Reward: {final_metrics['reward_loss']:.4f} | "
+                f"Raw Reward: {final_metrics['raw_reward_loss']:.4f} | "
                 f"Critic State: {final_metrics['state_loss']:.4f} | "
                 f"Discount: {final_metrics['discount_loss']:.4f} | "
                 f"KL: {final_metrics['kl_loss']:.4f}"
