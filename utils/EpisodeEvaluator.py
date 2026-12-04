@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 
 from policies.Actor import Actor
 from policies.CorrectionBlock import CorrectionBlock
+from policies.WorldModel import WorldModel
 from utils import EnvUtils, Utils
 from utils.ObservationUtils import ObservationUtils
 
@@ -15,9 +16,14 @@ MAX_STEPS = int(os.getenv("MAX_STEPS", np.nan))
 
 
 class EpisodeEvaluator:
-    def __init__(self, actor: Actor, corrector: CorrectionBlock, device: torch.device):
+    def __init__(self,
+                 actor: Actor,
+                 corrector: CorrectionBlock,
+                 world_model: WorldModel,
+                 device: torch.device):
         self.actor = actor
         self.corrector = corrector
+        self.world_model = world_model
         self.device = device
 
     @torch.no_grad()
@@ -34,6 +40,8 @@ class EpisodeEvaluator:
             raise ValueError(f"Unknown evaluation action mode: {action_mode}")
 
         self.actor.eval()
+        self.corrector.eval()
+        self.world_model.eval()
         env = EnvUtils.get_env()
         episode_results = []
         try:
@@ -47,6 +55,10 @@ class EpisodeEvaluator:
 
                 hidden_state = Utils.init_hidden_state(len(predators), self.actor.hidden_dim)
                 rnn_mask = Utils.init_rnn_mask(len(predators), 1)
+                world_model_h, world_model_z = self.world_model.initial_state(1, len(predators))
+                previous_action = torch.zeros(
+                    1, len(predators), dtype=torch.long, device=self.device
+                )
                 observation_utils = ObservationUtils(predators, self.device)
                 episode_return = 0.0
                 capture_step = None
@@ -60,22 +72,30 @@ class EpisodeEvaluator:
                         dtype=torch.float32,
                         device=self.device,
                     )
-                    actor_obs = predator_obs
-                    if masking:
-                        observation_mask = observation_utils.get_observation_mask(step_index)
-                        environment_obs = observation_utils.apply_sensor_failure(
-                            step_index, predator_obs
+                    observation_mask = (
+                        observation_utils.get_observation_mask(step_index)
+                        if masking else torch.ones(
+                            len(predators), 1, dtype=torch.float32, device=self.device
                         )
-                        if correction:
-                            corrected_obs = self.corrector(
-                                environment_obs.flatten().unsqueeze(0),
-                                predator_obs.flatten().unsqueeze(0),
-                            ).reshape_as(predator_obs)
-                            actor_obs = torch.where(
-                                observation_mask.bool(), predator_obs, corrected_obs
-                            )
-                        else:
-                            actor_obs = environment_obs
+                    )
+                    environment_obs = (
+                        observation_utils.apply_sensor_failure(step_index, predator_obs)
+                        if masking else predator_obs
+                    )
+                    world_model_h, world_model_z, prior_obs = self.world_model.infer_step(
+                        world_model_h, world_model_z, previous_action,
+                        environment_obs.unsqueeze(0), observation_mask,
+                    )
+                    prior_obs = prior_obs * (~observation_mask.bool()).unsqueeze(0)
+                    actor_obs = environment_obs
+                    if correction and masking:
+                        corrected_obs = self.corrector(
+                            environment_obs.flatten().unsqueeze(0),
+                            prior_obs.flatten().unsqueeze(0),
+                        ).reshape_as(predator_obs)
+                        actor_obs = torch.where(
+                            observation_mask.bool(), predator_obs, corrected_obs
+                        )
 
                     actions = {
                         agent: env.action_space(agent).sample()
@@ -86,6 +106,10 @@ class EpisodeEvaluator:
                         actions.update({
                             agent: env.action_space(agent).sample() for agent in predators
                         })
+                        previous_action = torch.tensor(
+                            [[actions[agent] for agent in predators]],
+                            dtype=torch.long, device=self.device,
+                        )
                     else:
                         distribution, next_hidden_state = self.actor(actor_obs, hidden_state, rnn_mask)
                         predator_actions = (
@@ -96,6 +120,7 @@ class EpisodeEvaluator:
                         for index, agent in enumerate(predators):
                             actions[agent] = int(predator_actions[index].item())
                         hidden_state = next_hidden_state
+                        previous_action = predator_actions.unsqueeze(0)
 
                     observations, rewards, terminations, truncations, _ = env.step(actions)
                     episode_return += float(np.mean([rewards[agent] for agent in predators]))

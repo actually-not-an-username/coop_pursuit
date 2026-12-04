@@ -148,7 +148,7 @@ class RolloutBuffer:
                next_actor_mask,
                next_critic_mask,
                obs_mask,
-               next_obs_mask,
+               # next_obs_mask,
                continuation):
         """
         Save one step of the environment in the RolloutBuffer
@@ -161,14 +161,18 @@ class RolloutBuffer:
         # Current timestep
         self.observations[t].copy_(observation)
         self.actor_obs[t].copy_(actor_obs)
+        self.obs_masks[t].copy_(obs_mask)
+
         self.states[t].copy_(state)
         self.actor_hidden_states[t].copy_(actor_hidden)
         self.critic_hidden_states[t].copy_(critic_hidden)
+
         self.actions[t].copy_(action)
         self.old_log_probs[t].copy_(log_prob)
 
         self.values[t].copy_(value)
         self.rewards[t].copy_(reward)
+        self.continuations[t].copy_(continuation)
 
         # Next timestep
         self.observations[t + 1].copy_(next_observation)
@@ -180,10 +184,7 @@ class RolloutBuffer:
         self.critic_hidden_states[t + 1].copy_(next_critic_hidden)
         self.critic_rnn_masks[t + 1].copy_(next_critic_mask)
 
-        self.obs_masks[t].copy_(obs_mask)
         # self.obs_masks[t + 1].copy_(next_obs_mask)
-        #
-        # self.continuations[t].copy_(continuation)
 
         self.step += 1
 

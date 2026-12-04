@@ -123,7 +123,7 @@ class WorldModel(nn.Module):
 
         return h_new.reshape(batch_size, num_agents, self.deterministic_dim)
 
-    def observe_step(self, h, z, action, obs, obs_mask):
+    def _get_observation_distributions(self, h, z, action, obs):
         # Advance deterministic state
         h = self.recurrent_step(h, z, action)
 
@@ -133,18 +133,52 @@ class WorldModel(nn.Module):
         # Posterior: observation-conditioned inference
         # Encode current observation
         obs_embed = self.encoder(obs)
-        post_input = torch.cat([h, obs_embed], dim=-1)
-        post_dist = self.get_dist(self.posterior(post_input))
+        posterior_dist = self.get_dist(
+            self.posterior(torch.cat([h, obs_embed], dim=-1))
+        )
+
+        return h, prior_dist, posterior_dist
+
+    @staticmethod
+    def _get_observation_mask(obs_mask, h):
+        return obs_mask.bool().reshape(h.shape[0], h.shape[1], 1)
+
+    def observe_step(self, h, z, action, obs, obs_mask):
+        h, prior_dist, posterior_dist = self._get_observation_distributions(
+            h, z, action, obs
+        )
 
         # since not all agents lose observations we would need z sampled from both prior and posterior
         z_prior = prior_dist.rsample()
-        z_post = post_dist.rsample()
+        z_posterior = posterior_dist.rsample()
 
         # agents with observation -> posterior, blind agents -> prior
-        mask = obs_mask.bool().unsqueeze(-1)
-        z = torch.where(mask, z_post, z_prior)
+        z = torch.where(
+            self._get_observation_mask(obs_mask, h), z_posterior, z_prior
+        )
 
-        return h, z, prior_dist, post_dist
+        return h, z, prior_dist, posterior_dist
+
+    def infer_step(self, h, z, action, obs, obs_mask):
+        h, prior_dist, posterior_dist = self._get_observation_distributions(
+            h, z, action, obs
+        )
+
+        # Similar to training but instead of sampling
+        # from the distributions get the mean to make it deterministic
+        z_prior = prior_dist.mean
+        z_posterior = posterior_dist.mean
+
+        z = torch.where(
+            self._get_observation_mask(obs_mask, h),
+            z_posterior,
+            z_prior,
+        )
+
+        # Decode the dynamics-only prior so estimates for blind agents do not
+        # depend on their masked observation through the posterior encoder.
+        obs_dist, _, _, _ = self.predict(h, prior_dist.mean)
+        return h, z, obs_dist.mean
 
     def imagine_step(self, h, z, action):
         # No observation is provided

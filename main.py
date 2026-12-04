@@ -12,6 +12,8 @@ from policies.Critic import Critic
 from policies.trainers.MAPPOTrainer import MAPPOTrainer
 from policies.CorrectionBlock import CorrectionBlock
 from policies.trainers.CorrectionTrainer import CorrectionTrainer
+from policies.WorldModel import WorldModel
+from policies.trainers.WorldModelTrainer import WorldModelTrainer
 from utils import Utils
 from utils.EnvUtils import get_env, set_seed
 from buffers.RolloutBuffer import RolloutBuffer
@@ -52,8 +54,10 @@ def train(seed: int, device: torch.device) -> dict[str, dict[str, float]]:
         actor = training["actor"]
         critic = training["critic"]
         corrector = training["corrector"]
+        world_model = training["world_model"]
         trainer = training["trainer"]
         correction_trainer = training["correction_trainer"]
+        world_model_trainer = training["world_model_trainer"]
 
         best_eval_mean = float("-inf")  # changed mean to -inf to make sure it actually saves
         first_capture_episode = None
@@ -66,6 +70,7 @@ def train(seed: int, device: torch.device) -> dict[str, dict[str, float]]:
             actor,
             critic,
             corrector,
+            world_model,
             device
         )
 
@@ -79,7 +84,9 @@ def train(seed: int, device: torch.device) -> dict[str, dict[str, float]]:
                 state_dim, device, episode_runner, recent_captures,
                 first_capture_episode,
             )
-            _update_trainers(rollout_buffers, correction_trainer, trainer)
+            _update_trainers(
+                rollout_buffers, world_model_trainer, correction_trainer, trainer
+            )
             update_index += 1
             should_evaluate = (
                     episode_index >= next_evaluation_episode
@@ -90,7 +97,7 @@ def train(seed: int, device: torch.device) -> dict[str, dict[str, float]]:
                     next_evaluation_episode += EVAL_INTERVAL
 
                 evaluation = evaluate_actor(
-                    actor, corrector, device, eval_seed, EVAL_EPISODES
+                    actor, corrector, world_model, device, eval_seed, EVAL_EPISODES
                 )
                 eval_returns = evaluation["full_observation"]["returns"]
                 eval_mean = evaluation["full_observation"]["mean"]
@@ -110,6 +117,7 @@ def train(seed: int, device: torch.device) -> dict[str, dict[str, float]]:
                         {
                             "actor_state_dict": actor.state_dict(),
                             "corrector_state_dict": corrector.state_dict(),
+                            "world_model_state_dict": world_model.state_dict(),
                             "best_eval_mean": best_eval_mean,
                             "best_eval_std": eval_std,
                             "evaluation_returns": eval_returns,
@@ -134,6 +142,7 @@ def train(seed: int, device: torch.device) -> dict[str, dict[str, float]]:
                                 "test_seed": TEST_SEED,
                                 "test_episodes": TEST_EPISODES,
                                 "recurrent_chunk_length": trainer.recurrent_chunk_length,
+                                "world_model_learning_epochs": world_model_trainer.learning_epochs,
                             },
                         },
                     )
@@ -143,8 +152,10 @@ def train(seed: int, device: torch.device) -> dict[str, dict[str, float]]:
         actor.load_state_dict(best_checkpoint["actor_state_dict"])
         if "corrector_state_dict" in best_checkpoint:
             corrector.load_state_dict(best_checkpoint["corrector_state_dict"])
+        if "world_model_state_dict" in best_checkpoint:
+            world_model.load_state_dict(best_checkpoint["world_model_state_dict"])
         return {
-            "test_results": test_checkpoint(actor, corrector, device),
+            "test_results": test_checkpoint(actor, corrector, world_model, device),
         }
     finally:
         env.close()
@@ -163,10 +174,18 @@ def _initialize_training(env, device: torch.device) -> dict:
     critic = Critic(state_dim, HIDDEN_DIM).to(device)
     critic_optimizer = torch.optim.Adam(critic.parameters(), lr=5e-4, eps=1e-5)
     corrector = CorrectionBlock(obs_dim * predator_count, HIDDEN_DIM).to(device)
+    world_model = WorldModel(
+        obs_dim, action_dim, HIDDEN_DIM, state_dim,
+        deterministic_dim=HIDDEN_DIM, stochastic_dim=HIDDEN_DIM // 2,
+    ).to(device)
     corrector_optimizer = torch.optim.Adam(corrector.parameters(), lr=5e-4, eps=1e-5)
+    world_model_optimizer = torch.optim.Adam(world_model.parameters(), lr=5e-4, eps=1e-5)
     trainer = MAPPOTrainer(actor, actor_optimizer, critic, critic_optimizer, ppo_epochs=10)
     correction_trainer = CorrectionTrainer(
         corrector, corrector_optimizer, correction_epochs=1
+    )
+    world_model_trainer = WorldModelTrainer(
+        world_model, world_model_optimizer, learning_epochs=2
     )
     return {
         "obs_dim": obs_dim,
@@ -175,8 +194,10 @@ def _initialize_training(env, device: torch.device) -> dict:
         "actor": actor,
         "critic": critic,
         "corrector": corrector,
+        "world_model": world_model,
         "trainer": trainer,
         "correction_trainer": correction_trainer,
+        "world_model_trainer": world_model_trainer,
     }
 
 
@@ -213,20 +234,25 @@ def _collect_rollout_batch(seed, episode_index, episodes_in_update, predator_cou
     return rollout_buffers, episode_index, first_capture_episode
 
 
-def _update_trainers(rollout_buffers, correction_trainer, trainer):
-    """Update the correction block, then the actor and critic, on one batch."""
-    correction_metrics = correction_trainer.update(rollout_buffers)
+def _update_trainers(rollout_buffers, world_model_trainer, correction_trainer, trainer):
+    """Update the world model, corrector, then actor and critic on one batch."""
+    world_model_trainer.update(rollout_buffers)
+    prior_observations = world_model_trainer.reconstruct_observations(rollout_buffers)
+    correction_metrics = correction_trainer.update(
+        rollout_buffers, prior_observations=prior_observations
+    )
     print(f"Correction loss: {correction_metrics['correction_loss']:.4f}")
     trainer.update(rollout_buffers)
 
 
 def evaluate_actor(actor: Actor,
                    corrector: CorrectionBlock,
+                   world_model: WorldModel,
                    device: torch.device,
                    seed: int,
                    episodes: int) -> dict:
     """Evaluate the policy under the supported observation conditions."""
-    evaluator = EpisodeEvaluator(actor, corrector, device)
+    evaluator = EpisodeEvaluator(actor, corrector, world_model, device)
     results = {}
     for condition, masking, correction in (
             ("full_observation", False, None),
@@ -247,7 +273,7 @@ def evaluate_actor(actor: Actor,
     return results
 
 
-def test_checkpoint(actor: Actor, corrector: CorrectionBlock,
+def test_checkpoint(actor: Actor, corrector: CorrectionBlock, world_model: WorldModel,
                     device: torch.device) -> dict[str, float]:
     """Compare a trained actor and random policy on identical held-out seeds."""
     print(
@@ -255,7 +281,7 @@ def test_checkpoint(actor: Actor, corrector: CorrectionBlock,
         f"(seeds {TEST_SEED}–{TEST_SEED + TEST_EPISODES - 1})..."
     )
     results = {}
-    evaluator = EpisodeEvaluator(actor, corrector, device)
+    evaluator = EpisodeEvaluator(actor, corrector, world_model, device)
     test_conditions = [
         ("PPO deterministic", "argmax", False, False),
         ("PPO sampled", "sample", False, False),
@@ -306,6 +332,10 @@ def test_saved_checkpoint(device: torch.device) -> dict[str, float]:
         actor = Actor(observation_dim, HIDDEN_DIM, action_dim).to(device)
         predator_count = sum("adversary" in agent for agent in env.possible_agents)
         corrector = CorrectionBlock(observation_dim * predator_count, HIDDEN_DIM).to(device)
+        world_model = WorldModel(
+            observation_dim, action_dim, HIDDEN_DIM, env.state_space.shape[0],
+            deterministic_dim=HIDDEN_DIM, stochastic_dim=HIDDEN_DIM // 2,
+        ).to(device)
     finally:
         env.close()
 
@@ -317,8 +347,14 @@ def test_saved_checkpoint(device: torch.device) -> dict[str, float]:
             "Train again to create a checkpoint compatible with corrected sensor-loss testing."
         )
     corrector.load_state_dict(checkpoint["corrector_state_dict"])
+    if "world_model_state_dict" not in checkpoint:
+        raise KeyError(
+            f"Checkpoint at {CHECKPOINT_PATH} does not contain world-model weights. "
+            "Train again to create a checkpoint compatible with model-based correction."
+        )
+    world_model.load_state_dict(checkpoint["world_model_state_dict"])
     print(f"Loaded checkpoint from {CHECKPOINT_PATH}")
-    return test_checkpoint(actor, corrector, device)
+    return test_checkpoint(actor, corrector, world_model, device)
 
 
 def main() -> None:
