@@ -2,6 +2,7 @@ import os
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from dotenv import load_dotenv
 
 from policies.Actor import Actor
@@ -86,12 +87,26 @@ class EpisodeEvaluator:
                         world_model_h, world_model_z, previous_action,
                         environment_obs.unsqueeze(0), observation_mask,
                     )
+                    if self.corrector.use_trust:
+                        error = F.mse_loss(
+                            prior_obs.squeeze(0),
+                            predator_obs,
+                            reduction="none",
+                        )
+                        trust_score = (
+                            1 / (1 + error.mean(dim=-1))
+                        ).unsqueeze(0)
                     prior_obs = prior_obs * (~observation_mask.bool()).unsqueeze(0)
                     actor_obs = environment_obs
                     if correction and masking:
-                        corrected_obs = self.corrector(
+                        corrector_args = (
                             environment_obs.flatten().unsqueeze(0),
                             prior_obs.flatten().unsqueeze(0),
+                        )
+                        if self.corrector.use_trust:
+                            corrector_args += (trust_score,)
+                        corrected_obs = self.corrector(
+                            *corrector_args
                         ).reshape_as(predator_obs)
                         actor_obs = torch.where(
                             observation_mask.bool(), predator_obs, corrected_obs

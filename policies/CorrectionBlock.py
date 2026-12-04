@@ -41,14 +41,8 @@ class CorrectionBlock(nn.Module):
             nn.Linear(input_dim, feature_dim),
             nn.ReLU()
         )
-        self.trust_encoder = (
-            nn.Linear(trust_dim, feature_dim)
-            if trust_dim is not None
-            else None
-        )
-        corrector_input_dim = feature_dim * (3 if self.use_trust else 2)
         self.corrector = nn.Sequential(
-            nn.Linear(corrector_input_dim, feature_dim),
+            nn.Linear(feature_dim * 2, feature_dim),
             nn.ReLU()
         )
         # self.attention = AttentionModule(feature_dim)
@@ -63,8 +57,6 @@ class CorrectionBlock(nn.Module):
         trust_score: torch.Tensor | None = None,
     ) -> torch.Tensor:
         real_feature = self.real_encoder(real_observation)
-        prior_feature = self.prior_encoder(prior_observation)
-        features = [real_feature, prior_feature]
 
         if self.use_trust:
             if trust_score is None:
@@ -82,15 +74,25 @@ class CorrectionBlock(nn.Module):
                     f"Expected {self.trust_dim} trust scores, got "
                     f"{trust_score.shape[-1]}."
                 )
-            if self.trust_encoder is None:
-                raise RuntimeError("Trust encoder was not initialized.")
-            features.append(self.trust_encoder(trust_score))
+            if prior_observation.shape[-1] % self.trust_dim != 0:
+                raise ValueError(
+                    "The flattened prior dimension must be divisible by the "
+                    f"number of trust scores, got {prior_observation.shape[-1]} "
+                    f"and {self.trust_dim}."
+                )
+            observation_dim = prior_observation.shape[-1] // self.trust_dim
+            prior_weights = trust_score.repeat_interleave(
+                observation_dim,
+                dim=-1,
+            )
+            prior_observation = prior_observation * prior_weights
         elif trust_score is not None:
             raise ValueError(
                 "trust_score was provided to a correction block without trust."
             )
 
-        feature = torch.cat(features, dim=-1)
+        prior_feature = self.prior_encoder(prior_observation)
+        feature = torch.cat((real_feature, prior_feature), dim=-1)
         correct_feature = self.corrector(feature)
         # correct_feature = self.attention(correct_feature)
         return self.decoder(correct_feature)

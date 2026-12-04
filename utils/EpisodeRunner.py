@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from dotenv import load_dotenv
 
 from buffers.RolloutBuffer import RolloutBuffer
@@ -154,11 +155,21 @@ class EpisodeRunner:
                 environment_obs.unsqueeze(0),
                 obs_mask,
             )
+            if self.corrector.use_trust:
+                error = F.mse_loss(
+                    prior_obs.squeeze(0),
+                    predator_obs,
+                    reduction="none",
+                )
+                trust_score = (1 / (1 + error.mean(dim=-1))).unsqueeze(0)
             prior_obs = prior_obs * (~obs_mask.bool()).unsqueeze(0)
-            corrected_obs = self.corrector(
+            corrector_args = (
                 environment_obs.flatten().unsqueeze(0),
                 prior_obs.flatten().unsqueeze(0),
-            ).reshape_as(predator_obs)
+            )
+            if self.corrector.use_trust:
+                corrector_args += (trust_score,)
+            corrected_obs = self.corrector(*corrector_args).reshape_as(predator_obs)
         actor_obs = torch.where(obs_mask.bool(), predator_obs, corrected_obs)
 
         return predator_obs, actor_obs, obs_mask

@@ -113,9 +113,13 @@ class CorrectionTrainer:
             prior_input = full_prior.clone()
             prior_input[:, ~lost_mask] = 0.0
             if self.corrector.use_trust:
-                error = F.mse_loss(real_input+prior_input, true_observations, reduction='none')
+                error = F.mse_loss(
+                    full_prior,
+                    true_observations,
+                    reduction="none",
+                )
                 agent_error = error.mean(dim=-1)
-                trust_score = 1/(1+agent_error)
+                trust_score = 1 / (1 + agent_error)
 
             real_flat = real_input.reshape(batch_size, -1)
             prior_flat = prior_input.reshape(batch_size, -1)

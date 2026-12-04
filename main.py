@@ -117,6 +117,8 @@ def train(seed: int, device: torch.device) -> dict[str, dict[str, float]]:
                         {
                             "actor_state_dict": actor.state_dict(),
                             "corrector_state_dict": corrector.state_dict(),
+                            "corrector_use_trust": corrector.use_trust,
+                            "trust_mode": "oracle",
                             "world_model_state_dict": world_model.state_dict(),
                             "best_eval_mean": best_eval_mean,
                             "best_eval_std": eval_std,
@@ -173,7 +175,11 @@ def _initialize_training(env, device: torch.device) -> dict:
     actor_optimizer = torch.optim.Adam(actor.parameters(), lr=5e-4, eps=1e-5)
     critic = Critic(state_dim, HIDDEN_DIM).to(device)
     critic_optimizer = torch.optim.Adam(critic.parameters(), lr=5e-4, eps=1e-5)
-    corrector = CorrectionBlock(obs_dim * predator_count, HIDDEN_DIM).to(device)
+    corrector = CorrectionBlock(
+        obs_dim * predator_count,
+        HIDDEN_DIM,
+        trust_dim=predator_count,
+    ).to(device)
     world_model = WorldModel(
         obs_dim, action_dim, HIDDEN_DIM, state_dim,
         deterministic_dim=HIDDEN_DIM, stochastic_dim=HIDDEN_DIM // 2,
@@ -324,6 +330,7 @@ def test_saved_checkpoint(device: torch.device) -> dict[str, float]:
             f"No checkpoint at {CHECKPOINT_PATH}. Train first or set CHECKPOINT_PATH."
         )
 
+    checkpoint = Utils.load_checkpoint(CHECKPOINT_PATH, device)
     env = get_env()
     try:
         sample_predator_id = "adversary_0"
@@ -331,7 +338,16 @@ def test_saved_checkpoint(device: torch.device) -> dict[str, float]:
         action_dim = env.action_space(sample_predator_id).n
         actor = Actor(observation_dim, HIDDEN_DIM, action_dim).to(device)
         predator_count = sum("adversary" in agent for agent in env.possible_agents)
-        corrector = CorrectionBlock(observation_dim * predator_count, HIDDEN_DIM).to(device)
+        trust_dim = (
+            predator_count
+            if checkpoint.get("corrector_use_trust", False)
+            else None
+        )
+        corrector = CorrectionBlock(
+            observation_dim * predator_count,
+            HIDDEN_DIM,
+            trust_dim=trust_dim,
+        ).to(device)
         world_model = WorldModel(
             observation_dim, action_dim, HIDDEN_DIM, env.state_space.shape[0],
             deterministic_dim=HIDDEN_DIM, stochastic_dim=HIDDEN_DIM // 2,
@@ -339,7 +355,6 @@ def test_saved_checkpoint(device: torch.device) -> dict[str, float]:
     finally:
         env.close()
 
-    checkpoint = Utils.load_checkpoint(CHECKPOINT_PATH, device)
     actor.load_state_dict(checkpoint["actor_state_dict"])
     if "corrector_state_dict" not in checkpoint:
         raise KeyError(
