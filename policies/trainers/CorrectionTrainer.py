@@ -113,13 +113,15 @@ class CorrectionTrainer:
             prior_input = full_prior.clone()
             prior_input[:, ~lost_mask] = 0.0
             if self.corrector.use_trust:
-                error = F.mse_loss(
+                consensus_observations = torch.where(
+                    lost_mask.view(1, num_agents, 1),
                     full_prior,
                     true_observations,
-                    reduction="none",
                 )
-                agent_error = error.mean(dim=-1)
-                trust_score = 1 / (1 + agent_error)
+                target_velocities = consensus_observations[..., -2:]
+                consensus = target_velocities.mean(dim=1, keepdim=True)
+                error = ((target_velocities - consensus) ** 2).mean(dim=-1)
+                trust_score = 1 / (1 + error)
 
             real_flat = real_input.reshape(batch_size, -1)
             prior_flat = prior_input.reshape(batch_size, -1)

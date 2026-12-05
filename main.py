@@ -118,7 +118,7 @@ def train(seed: int, device: torch.device) -> dict[str, dict[str, float]]:
                             "actor_state_dict": actor.state_dict(),
                             "corrector_state_dict": corrector.state_dict(),
                             "corrector_use_trust": corrector.use_trust,
-                            "trust_mode": "oracle",
+                            "trust_mode": "target_velocity_consensus",
                             "world_model_state_dict": world_model.state_dict(),
                             "best_eval_mean": best_eval_mean,
                             "best_eval_std": eval_std,

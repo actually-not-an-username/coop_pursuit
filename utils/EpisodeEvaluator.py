@@ -2,7 +2,6 @@ import os
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 from dotenv import load_dotenv
 
 from policies.Actor import Actor
@@ -88,14 +87,15 @@ class EpisodeEvaluator:
                         environment_obs.unsqueeze(0), observation_mask,
                     )
                     if self.corrector.use_trust:
-                        error = F.mse_loss(
+                        consensus_observations = torch.where(
+                            observation_mask.bool(),
+                            environment_obs,
                             prior_obs.squeeze(0),
-                            predator_obs,
-                            reduction="none",
                         )
-                        trust_score = (
-                            1 / (1 + error.mean(dim=-1))
-                        ).unsqueeze(0)
+                        target_velocities = consensus_observations[..., -2:]
+                        consensus = target_velocities.mean(dim=0, keepdim=True)
+                        error = ((target_velocities - consensus) ** 2).mean(dim=-1)
+                        trust_score = (1 / (1 + error)).unsqueeze(0)
                     prior_obs = prior_obs * (~observation_mask.bool()).unsqueeze(0)
                     actor_obs = environment_obs
                     if correction and masking:
