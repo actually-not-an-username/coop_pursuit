@@ -123,16 +123,20 @@ class EpisodeRunner:
 
     def _initialize_hidden_states(self, buffer: RolloutBuffer) -> None:
         self.actor_hidden_states = Utils.init_hidden_state(
-            len(self.predator_agents), HIDDEN_DIM
+            len(self.predator_agents), HIDDEN_DIM, device=self.device
         )
-        self.actor_rnn_mask = Utils.init_rnn_mask(len(self.predator_agents), 1)
+        self.actor_rnn_mask = Utils.init_rnn_mask(
+            len(self.predator_agents), 1, device=self.device
+        )
         buffer.actor_rnn_masks[0].copy_(self.actor_rnn_mask)
 
-        self.critic_hidden_states = Utils.init_hidden_state(1, HIDDEN_DIM)
-        self.critic_rnn_mask = Utils.init_rnn_mask(1, 1)
+        self.critic_hidden_states = Utils.init_hidden_state(
+            1, HIDDEN_DIM, device=self.device
+        )
+        self.critic_rnn_mask = Utils.init_rnn_mask(1, 1, device=self.device)
         buffer.critic_rnn_masks[0].copy_(self.critic_rnn_mask)
         self.world_model_h, self.world_model_z = self.world_model.initial_state(
-            1, len(self.predator_agents)
+            1, len(self.predator_agents), device=self.device
         )
         self.world_model_previous_action = torch.zeros(
             1, len(self.predator_agents), dtype=torch.long, device=self.device

@@ -54,9 +54,15 @@ class EpisodeEvaluator:
                 for agent_index, agent in enumerate(env.possible_agents):
                     env.action_space(agent).seed(episode_seed + agent_index + 1)
 
-                hidden_state = Utils.init_hidden_state(len(predators), self.actor.hidden_dim)
-                rnn_mask = Utils.init_rnn_mask(len(predators), 1)
-                world_model_h, world_model_z = self.world_model.initial_state(1, len(predators))
+                hidden_state = Utils.init_hidden_state(
+                    len(predators), self.actor.hidden_dim, device=self.device
+                )
+                rnn_mask = Utils.init_rnn_mask(
+                    len(predators), 1, device=self.device
+                )
+                world_model_h, world_model_z = self.world_model.initial_state(
+                    1, len(predators), device=self.device
+                )
                 previous_action = torch.zeros(
                     1, len(predators), dtype=torch.long, device=self.device
                 )

@@ -38,6 +38,9 @@ EVAL_EPISODES = int(os.getenv("EVAL_EPISODES", np.nan))
 EVAL_SEED = int(os.getenv("EVAL_SEED", np.nan))
 TEST_EPISODES = int(os.getenv("TEST_EPISODES", np.nan))
 TEST_SEED = int(os.getenv("TEST_SEED", np.nan))
+REWARD_SMOOTH_ENABLED = (
+    os.getenv("REWARD_SMOOTH_ENABLED", "True").strip().lower() == "true"
+)
 
 
 def train(seed: int, device: torch.device) -> dict[str, dict[str, float]]:
@@ -191,7 +194,7 @@ def _initialize_training(env, device: torch.device) -> dict:
         corrector, corrector_optimizer, correction_epochs=1
     )
     world_model_trainer = WorldModelTrainer(
-        world_model, world_model_optimizer, learning_epochs=2
+        world_model, world_model_optimizer, learning_epochs=2, reward_smooth_enabled=REWARD_SMOOTH_ENABLED
     )
     return {
         "obs_dim": obs_dim,
