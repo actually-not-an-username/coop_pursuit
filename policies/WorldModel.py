@@ -103,9 +103,17 @@ class WorldModel(nn.Module):
         # global state prediction -> imagined transitions can train the same centralized critic as real data.
         self.state_head = Utils.create_mlp_layers(team_latent_dim, 2 * state_dim, 2)
 
-    def initial_state(self, batch_size, num_agents):
-        h = Utils.init_rnn_mask(batch_size, self.deterministic_dim, num_agents)
-        z = Utils.init_rnn_mask(batch_size, self.stochastic_dim, num_agents)
+    def initial_state(self, batch_size, num_agents, device=None):
+        # Keep latent states on the same device as the model instead of
+        # re-resolving the global default device.
+        if device is None:
+            device = next(self.parameters()).device
+        h = Utils.init_rnn_mask(
+            batch_size, self.deterministic_dim, num_agents, device=device
+        )
+        z = Utils.init_rnn_mask(
+            batch_size, self.stochastic_dim, num_agents, device=device
+        )
         return h, z
 
     @staticmethod
