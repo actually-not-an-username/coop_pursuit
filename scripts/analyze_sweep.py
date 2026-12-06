@@ -224,9 +224,12 @@ VERTICAL = True
 
 
 def panels(n, horiz_size, vert_size, share=True):
+    # squeeze=False + ravel: always an array of axes, also with a single panel (one method only)
     if VERTICAL:
-        return plt.subplots(n, 1, figsize=vert_size, sharex=True, sharey=share)
-    return plt.subplots(1, n, figsize=horiz_size, sharey=share)
+        fig, axes = plt.subplots(n, 1, figsize=vert_size, sharex=True, sharey=share, squeeze=False)
+    else:
+        fig, axes = plt.subplots(1, n, figsize=horiz_size, sharey=share, squeeze=False)
+    return fig, axes.ravel()
 
 
 def label_panels(fig, axes, xlabel, ylabel, vert_ylabel=None):

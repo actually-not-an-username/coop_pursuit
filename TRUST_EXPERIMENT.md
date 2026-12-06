@@ -54,30 +54,42 @@ Caveats to report:
 | `policies/trainers/CorrectionTrainer.py` | `trust_mode` parameter; `_trust()` with the oracle (trustv2) and consensus (trustconsensus) formulas |
 | `utils/RmioObserver.py` | `trust()` per step; passes it to the correction block; keeps `last_trust` for diagnostics |
 | `main.py` | variant label `rmio-<mode>`; `trust_dim` in `build_models`; `trust_mode` to the trainer; sweep reads `trust_mode` from the checkpoint (default none) |
-| `scripts/run_rmio_seeds.sh` | run prefix from `TRUST_MODE`; joint analysis with every sibling experiment that has results |
+| `scripts/run_rmio_seeds.sh` | run prefix from `TRUST_MODE`; joint analysis with every sibling experiment that has results; `PYTHON` interpreter; job count on Windows / macOS / Linux, venv-aware; bash 3.2 safe |
 | `scripts/analyze_sweep.py` | labels and colors for the two variants; contrasts Consensus − RMIO, Consensus − Blackout training, Oracle − RMIO, Oracle − Consensus; `--methods` |
 | `scripts/diag_corrector.py` | correction-block diagnostic (reconstruction error, action changes, corrector on/off, trust statistics) |
+| `trust.py`, `TRUST.cmd`, `scripts/procs.py`, `scripts/progress.py`, `scripts/run_trust_sequence.sh` | menu, background launcher (Windows / macOS / Linux), progress view, sequencer |
+| `utils/Utils.py` | `CUDA_VISIBLE_DEVICES=-1` forces CPU (also over Apple MPS) |
+| removed | `scripts/launch_rmio_seeds.cmd`, `scripts/keep_fast.ps1` (Task Scheduler route; replaced by `trust.py`) |
 
 ## Running
 
-Easiest: double-click `TRUST.cmd` in either folder (or `python trust.py`). Each folder's menu
-starts its own experiment: in `trustconsensus-experiment` option 1 is consensus, in
-`trustv2-experiment` it is oracle. Both menus also offer: start both in sequence (consensus, then
-oracle), progress of both experiments (snapshot or live), and stop. Start asks for confirmation and
-refuses if a launcher is already running. Without the menu: `python trust.py start [this|both|consensus|oracle]`,
-`python trust.py progress [--watch]`, `python trust.py stop`.
+**Windows:** double-click `TRUST.cmd` in the experiment folder. **macOS / Linux:** `python3 trust.py`.
+Each folder's menu starts its own experiment (option 1: consensus in `trustconsensus-experiment`,
+oracle in `trustv2-experiment`); both menus also offer: start both in sequence (consensus, then
+oracle), progress of both experiments (snapshot or live), and stop. Without the menu:
+`python trust.py start [this|both|consensus|oracle] [--jobs N]`, `python trust.py progress [--watch]`,
+`python trust.py stop`. `scripts\progress.cmd` opens the live progress view directly.
 
-Underlying scripts (the same in both folders): `scripts/start_trust.ps1 [sequence|consensus|oracle]`,
-`scripts/progress.py`, `scripts/launch_rmio_seeds.cmd` (that folder only),
-`scripts/launch_trust_sequence.cmd` (always runs consensus then oracle).
+What Start does:
+- checks that the Python running the menu has the packages the runs need (torch, numpy, gymnasium,
+  mpe2, python-dotenv, pandas, scipy, matplotlib) and prints the pip command if not
+- refuses if an experiment launcher is already running
+- suggests how many runs to do in parallel from the free memory (~0.85 GB per run; default 16), asks
+  for confirmation
+- starts `scripts/run_rmio_seeds.sh 1 50 N` (or `scripts/run_trust_sequence.sh`) in the background
+  with **no window**, using the same Python as the menu (so a venv works). The run keeps going after
+  the menu or terminal is closed; it stops at logoff / shutdown (start again: finished seeds and
+  sweeps are skipped, unfinished seeds restart).
 
-`start_trust.ps1` registers and starts two Task Scheduler tasks: `ECE780_trust` (the launcher) and
-`ECE780_trust_fast` (this folder's `keep_fast.ps1`, which knows the trust launchers; the older
-`ECE780_fast` task points at the MAPPO copy). Restartable: run it again after a crash or reboot;
-finished training runs and sweeps are skipped. Logs: `trust_sequence.log` (sequence) or
+Requirements: Python 3 with the packages above; bash (Windows: Git for Windows, found
+automatically, or set `BASH_EXE`; macOS / Linux: built in). CPU only on every OS
+(`CUDA_VISIBLE_DEVICES=-1`, also disables Apple MPS).
+
+Logs: `trust_sequence.log` (both in sequence, in `trustconsensus-experiment`) or
 `trust_launcher.log` (single experiment) in the experiment folder; per-run logs in `runs/logs/`.
-The oracle run ends with the joint analysis (plain RMIO, consensus, oracle, MAPPO) in
-`trustv2-experiment/runs/analysis/`.
+The joint analysis is written to `runs/analysis/` of each experiment when it finishes; the oracle
+run's (in sequence: the last one) includes plain RMIO, consensus, oracle and MAPPO when those
+folders exist next to it.
 
 Do not edit the code in these folders while a run is going (later processes load the current code).
 
