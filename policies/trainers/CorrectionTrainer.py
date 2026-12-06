@@ -7,6 +7,7 @@ from torch.optim import Optimizer
 from policies.CorrectionBlock import CorrectionBlock
 from buffers.RolloutBuffer import RolloutBuffer
 
+
 class CorrectionTrainer:
     """Train a CorrectionBlock from complete observations and prior estimates."""
 
@@ -16,6 +17,7 @@ class CorrectionTrainer:
         optimizer: Optimizer,
         correction_epochs: int = 1,
         max_grad_norm: float | None = 10.0,
+        trust_mode: str = "none",
     ) -> None:
         if correction_epochs <= 0:
             raise ValueError("correction_epochs must be positive.")
@@ -24,6 +26,11 @@ class CorrectionTrainer:
         self.optimizer = optimizer
         self.correction_epochs = correction_epochs
         self.max_grad_norm = max_grad_norm
+        if trust_mode not in {"none", "oracle", "consensus"}:
+            raise ValueError(f"Unknown trust_mode {trust_mode!r}")
+        if (trust_mode != "none") != corrector.use_trust:
+            raise ValueError("trust_mode and the corrector's trust_dim disagree.")
+        self.trust_mode = trust_mode
 
     @staticmethod
     def _collect_observations(buffers: list[RolloutBuffer]) -> torch.Tensor:
@@ -56,6 +63,25 @@ class CorrectionTrainer:
             dtype=torch.bool,
             device=device,
         )
+
+    def _trust(self, full_prior: torch.Tensor, true_observations: torch.Tensor,
+               lost_mask: torch.Tensor) -> torch.Tensor | None:
+        """Training-time trust scores [B, N] (true observations are the supervision targets here,
+        so using them is fine in both modes)."""
+        if self.trust_mode == "none":
+            return None
+        if self.trust_mode == "oracle":
+            # feature/trustv2: prior error against the true observation
+            error = F.mse_loss(full_prior, true_observations, reduction="none").mean(dim=-1)
+        else:
+            # feature/trustconsensus: lost pursuers contribute their prior, others the real observation;
+            # trust = agreement of each pursuer's prey-velocity estimate with the team average
+            consensus_observations = torch.where(
+                lost_mask.view(1, -1, 1), full_prior, true_observations)
+            target_velocities = consensus_observations[..., -2:]
+            consensus = target_velocities.mean(dim=1, keepdim=True)
+            error = ((target_velocities - consensus) ** 2).mean(dim=-1)
+        return 1 / (1 + error)
 
     def update(
         self,
@@ -112,30 +138,19 @@ class CorrectionTrainer:
             real_input[:, lost_mask] = 0.0
             prior_input = full_prior.clone()
             prior_input[:, ~lost_mask] = 0.0
-            if self.corrector.use_trust:
-                error = F.mse_loss(
-                    full_prior,
-                    true_observations,
-                    reduction="none",
-                )
-                agent_error = error.mean(dim=-1)
-                trust_score = 1 / (1 + agent_error)
+            trust_score = self._trust(full_prior, true_observations, lost_mask)
 
             real_flat = real_input.reshape(batch_size, -1)
             prior_flat = prior_input.reshape(batch_size, -1)
 
             self.optimizer.zero_grad()
-            if self.corrector.use_trust:
-                predicted_observations = self.corrector(
-                    real_flat,
-                    prior_flat,
-                    trust_score,
-                ).reshape_as(true_observations)
-            else:
-                predicted_observations = self.corrector(
-                    real_flat,
-                    prior_flat,
-                ).reshape_as(true_observations)
+
+            corrector_args = (real_flat, prior_flat)
+            if trust_score is not None:
+                corrector_args += (trust_score,)
+            predicted_observations = self.corrector(
+                *corrector_args
+            ).reshape_as(true_observations)
             loss = F.mse_loss(
                 predicted_observations[:, lost_mask],
                 true_observations[:, lost_mask],

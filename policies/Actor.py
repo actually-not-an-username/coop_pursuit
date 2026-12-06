@@ -1,18 +1,9 @@
 import torch
-import os
-import numpy as np
 from torch import nn
 from torch.distributions import Categorical
 
 from policies.Rnn import RNNLayer
-from utils import Utils, EnvUtils
-from dotenv import load_dotenv
-
-# Configuration
-load_dotenv("config.env")
-
-MAX_STEPS = int(os.getenv("MAX_STEPS", np.nan))
-TEST_OBSERVATION_FAILURE_STEPS = int(os.getenv("TEST_OBSERVATION_FAILURE_STEPS", np.nan))
+from utils import Utils
 
 
 class Actor(nn.Module):

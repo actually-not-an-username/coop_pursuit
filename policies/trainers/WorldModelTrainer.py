@@ -74,8 +74,9 @@ class WorldModelTrainer:
         else:
             reward_targets = rewards
 
-        # Critic states [t+1]
-        states = buffer.states[:t]
+        # Critic states [t]; drop anything appended after the env state (the critic's
+        # blind mask) so the world model predicts the plain environment state.
+        states = buffer.states[:t, :self.world_model.state_dim]
 
         # Episode continuation: [t, 1]
         continuations = buffer.continuations[:t]
