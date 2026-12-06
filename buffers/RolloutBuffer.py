@@ -19,11 +19,14 @@ class RolloutBuffer:
         hidden_dim,
         device,
         recurrent_layers=1,
+        actor_obs_dim=None,
     ):
         super().__init__()
         self.rollout_length = rollout_length
         self.num_agents = num_agents
         self.obs_dim = obs_dim
+        # the actor input can be wider than the raw observation (e.g. a blind-flag column)
+        self.actor_obs_dim = obs_dim if actor_obs_dim is None else actor_obs_dim
         self.state_dim = state_dim
         self.hidden_dim = hidden_dim
         self.device = device
@@ -39,7 +42,7 @@ class RolloutBuffer:
         self.actor_obs = torch.zeros(
             rollout_length + 1, # T+1, last one is actually used
             num_agents,
-            obs_dim,
+            self.actor_obs_dim,
             device=device,
         )
 
@@ -281,4 +284,5 @@ class RolloutBuffer:
             "hidden_dim": self.hidden_dim,
             "device": self.device,
             "recurrent_layers": self.recurrent_layers,
+            "actor_obs_dim": self.actor_obs_dim,
         }

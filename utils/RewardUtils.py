@@ -90,16 +90,19 @@ class RewardUtils:
         targets = [a for a in world_agents if not a.adversary]
         adversaries = [a for a in world_agents if a.adversary]
 
+        # Same shaping as the MAPPO blackout experiment: every pursuer is charged
+        # 0.1 x the SUM of all pursuers' distances to the nearest prey (a shared team
+        # penalty), so the team reward is env reward - 0.1 * sum(d), not - 0.1 * mean(d).
+        shaping = 0.0
         if SHAPING:
             for adv in adversaries:
-                min_distance = min(
+                shaping -= 0.1 * float(min(
                     np.linalg.norm(t.state.p_pos - adv.state.p_pos)
                     for t in targets
-                )
-                rewards[adv.name] -= 0.1 * min_distance
+                ))
 
         team_rewards = torch.tensor(
-            [rewards[adv.name] for adv in adversaries],
+            [rewards[adv.name] + shaping for adv in adversaries],
             dtype=torch.float32,
             device=device,
         )

@@ -230,3 +230,6 @@ Icon[]
 
 # ignoring IDE stuff
 .idea/
+
+# Experiment outputs
+runs*/
