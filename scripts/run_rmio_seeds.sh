@@ -3,7 +3,9 @@
 # trains RMIO for seeds FIRST..LAST (settings in config.env; TRUST_MODE picks plain / oracle /
 # consensus), sweeps each run's best checkpoint, then runs the analysis over these runs together
 # with every other experiment folder that exists (MAPPO, plain RMIO, the other trust variant).
+# Normally started from trust.py / TRUST.cmd (menu), which runs it in the background without a window.
 # - keeps the number of `python main.py train|sweep` processes on the machine (any launcher) <= JOBS
+# - PYTHON: interpreter to use (default `python`); works on Windows (Git Bash), macOS and Linux
 # - restartable: a seed whose training_summary.json / sweep CSV exists is skipped, and runs left
 #   without training_summary.json (crashed / killed) are retrained
 # Usage: bash scripts/run_rmio_seeds.sh FIRST LAST [max_parallel_jobs]
@@ -27,14 +29,21 @@ export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2   # same as the MAPPO launchers
 # CPU only: 10 concurrent CUDA processes crashed the PC (0x133 DPC_WATCHDOG_VIOLATION) on 2026-11-23.
 export CUDA_VISIBLE_DEVICES=-1               # "-1", not empty: Windows drops empty env vars
 mkdir -p runs/logs
-PS=/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+PY=${PYTHON:-python}   # trust.py passes the interpreter it runs under (so venvs / non-PATH Pythons work)
+PS="${SYSTEMROOT:-C:/Windows}/System32/WindowsPowerShell/v1.0/powershell.exe"
 
-count() {  # running main.py processes matching $1 (train|sweep), machine-wide
-  "$PS" -NoProfile -c "@(Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { \$_.CommandLine -match 'main.py ($1)' }).Count" | tr -d '\r'
+count() {  # running main.py jobs matching $1 (train|sweep), machine-wide; one per job (a venv's
+           # python.exe launcher and the interpreter it starts are counted once)
+  if [ -f "$PS" ]; then
+    "$PS" -NoProfile -NonInteractive -c "\$p = @(Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | Where-Object { \$_.CommandLine -match 'main.py ($1)' }); \$ids = \$p.ProcessId; @(\$p | Where-Object { \$ids -notcontains \$_.ParentProcessId }).Count" | tr -d '\r'
+  else
+    ps -eo pid=,ppid=,args= | awk -v pat="main[.]py ($1)" '
+      $0 ~ pat && $3 ~ /python/ { pid[$1] = $2 } END { n = 0; for (p in pid) if (!(pid[p] in pid)) n++; print n }'
+  fi
 }
 throttle() { while [ "$(count 'train|sweep')" -ge "$JOBS" ]; do sleep 30; done; }
 wait_all() { while [ "$(count "$1")" -gt 0 ]; do sleep 60; done; }
-run() { echo "$(date '+%m-%d %H:%M') start: $*"; python main.py "$@" > "runs/logs/$(echo "$*" | tr ' /' '__').log" 2>&1 \
+run() { echo "$(date '+%m-%d %H:%M') start: $*"; "$PY" main.py "$@" > "runs/logs/$(echo "$*" | tr ' /' '__').log" 2>&1 \
           || echo "$(date '+%m-%d %H:%M') FAILED: $*"; }
 dir() { echo "runs/${PREFIX}_s${1}"; }
 launch_train() { throttle; run train --seed "$1" & sleep 10; }
@@ -75,6 +84,7 @@ else for d in ../develop/runs ../trustconsensus-experiment/runs ../trustv2-exper
        [ "$d" = "../$here/runs" ] || { [ -d "$d/sweep" ] && others+=("$d"); }; done; fi
 [ -d "$MAPPO_RUNS" ] && others+=("$MAPPO_RUNS") || echo "MAPPO runs not found at $MAPPO_RUNS"
 [ -d "$MAPPO_RUNS" ] || [ -f runs/sweep/random_n3_fleeing-p0.5.csv ] || run sweep --random
-echo "$(date '+%m-%d %H:%M') analysis over: runs ${others[*]}"
-python scripts/analyze_sweep.py --runs runs "${others[@]}" --out runs/analysis || echo "analysis FAILED"
+# ${others[@]+...}: an empty array is "unbound" under set -u in bash < 4.4 (macOS ships bash 3.2)
+echo "$(date '+%m-%d %H:%M') analysis over: runs ${others[*]+${others[*]}}"
+"$PY" scripts/analyze_sweep.py --runs runs ${others[@]+"${others[@]}"} --out runs/analysis || echo "analysis FAILED"
 echo "$(date '+%m-%d %H:%M') All done."

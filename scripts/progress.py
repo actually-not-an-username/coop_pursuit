@@ -11,10 +11,12 @@ import csv
 import json
 import os
 import re
-import subprocess
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import procs  # noqa: E402  (scripts/procs.py)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # this experiment folder
 PARENT = os.path.dirname(HERE)
@@ -35,15 +37,9 @@ def last_row(path):
 
 
 def running_processes():
-    cmd = ("Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
-           "Where-Object { $_.CommandLine -match 'main.py (train|sweep)' } | "
-           "ForEach-Object { $_.CommandLine }")
-    try:
-        out = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True,
-                             text=True, timeout=60).stdout
-    except Exception:
-        return None
-    return [line for line in out.splitlines() if line.strip()]
+    """Command lines of running training / sweep jobs (None if processes cannot be listed)."""
+    jobs = procs.jobs()
+    return None if jobs is None else [row[3] for row in jobs]
 
 
 def fmt_h(seconds):

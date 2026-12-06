@@ -1,9 +1,14 @@
+import os
+
 import torch
 from torch import nn
 from pathlib import Path
 
 def get_torch_device() -> torch.device:
-    """Select the best available PyTorch device."""
+    """Select the best available PyTorch device.
+    CUDA_VISIBLE_DEVICES=-1 (set by the experiment launchers) means CPU only, also on Apple MPS."""
+    if os.environ.get("CUDA_VISIBLE_DEVICES", "").strip() == "-1":
+        return torch.device("cpu")
     if torch.backends.mps.is_available():
         return torch.device("mps")
     if torch.cuda.is_available():
